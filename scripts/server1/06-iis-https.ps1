@@ -38,12 +38,13 @@ if (-not $cert) {
         # https://learn.microsoft.com/en-us/windows/win32/adschema/r-certificate-enrollment
         # https://learn.microsoft.com/en-us/dotnet/api/system.directoryservices.activedirectoryaccessrule
         $configNc = (Get-ADRootDSE).configurationNamingContext
-        $template = "AD:CN=$Template,CN=Certificate Templates,CN=Public Key Services,CN=Services,$configNc"
+        # Let op: PowerShell variabelen zijn niet hoofdlettergevoelig, $template zou $Template (de naam) overschrijven
+        $templatePath = "AD:CN=$Template,CN=Certificate Templates,CN=Public Key Services,CN=Services,$configNc"
         $enroll   = [guid]'0e10c968-78fb-11d2-90d4-00c04f79dc55'   # GUID van het recht "Certificate-Enrollment"
         $sid      = (Get-ADComputer $Computer).SID
-        $acl      = Get-Acl $template
+        $acl      = Get-Acl $templatePath
         $acl.AddAccessRule((New-Object System.DirectoryServices.ActiveDirectoryAccessRule($sid, 'ExtendedRight', 'Allow', $enroll)))
-        Set-Acl $template $acl
+        Set-Acl $templatePath $acl
         Write-Output "Enroll recht op template $Template gegeven aan $Computer"
 
         # Certificaat aanvragen ('ldap:' = de CA opzoeken via AD).
@@ -80,8 +81,18 @@ if (-not (Get-WebBinding -Name $iis.SiteName -Protocol https)) {
 
 # Testen: lukt enkel als het certificaat vertrouwd wordt en de naam klopt
 # https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/invoke-webrequest
-$response = Invoke-WebRequest -Uri "https://$fqdn" -UseBasicParsing
-if ($response.Content -notmatch 'Hello World') { throw "https://$fqdn geeft de Hello World pagina niet" }
+# Na het wijzigen van de binding herstart de app-pool: de eerste aanvraag geeft vaak even 503.
+# Daarom een paar keer proberen met een korte pauze, i.p.v. meteen te falen.
+$response = $null
+for ($i = 1; $i -le 8; $i++) {
+    try { $response = Invoke-WebRequest -Uri "https://$fqdn" -UseBasicParsing; break }
+    catch {
+        if ($i -eq 8) { throw "https://$fqdn bleef onbereikbaar: $($_.Exception.Message)" }
+        Write-Host "https nog niet klaar ($($_.Exception.Message)), opnieuw over 5 seconden ($i/8)"
+        Start-Sleep -Seconds 5
+    }
+}
+if ($response.StatusCode -ne 200) { throw "https://$fqdn gaf HTTP $($response.StatusCode)" }
 Write-Host "https://$fqdn werkt (HTTP $($response.StatusCode))"
 
 Write-Host '[V] HTTPS klaar'

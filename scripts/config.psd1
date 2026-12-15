@@ -73,8 +73,38 @@
         HostName = 'intranet'   # -> intranet.WS26-JDV.hogent (CNAME hierboven)
         SiteName = 'Intranet'   # naam van de site in IIS, ook gebruikt voor C:\inetpub\intranet
         Port = 80
-        # HttpsPort = 443               # server1\06-iis-https.ps1
-        # CertTemplate = 'WebServer'    # template op de CA voor het certificaat
+        HttpsPort = 443               # server1\06-iis-https.ps1 (deel 2)
+        CertTemplate = 'WebServer'    # template op de CA voor het certificaat
+    }
+
+    # Deel 2: iSCSI opslag voor de SQL cluster (server1 = target, server2 + server3 = initiators)
+    # Waarom iSCSI: VirtualBox ondersteunt geen SCSI-3 persistent reservations, een gedeelde VDI faalt in de cluster validatie
+    Iscsi = @{
+        TargetName = 'sqlcluster'
+        Store      = 'C:\iSCSIVirtualDisks'
+        Disks      = @(
+            @{ Name = 'sqldata'; SizeGB = 10 }    # SQL databestanden (S:)
+            @{ Name = 'witness'; SizeGB = 1 }     # quorum witness
+        )
+    }
+
+    # Deel 2: failover cluster + SQL Server
+    Cluster = @{
+        Name  = 'WS2CLU'
+        IP    = '192.168.26.40'     # buiten de DHCP scope (.100-.200)
+        Nodes = @('server2', 'server3')
+        # NAT netwerk (10.0.2.15 op beide nodes)
+        IgnoreNetworks = @('10.0.2.0/24')
+        Sql   = @{
+            NetworkName     = 'sqlclu'          # virtuele naam waarmee clients verbinden
+            IP              = '192.168.26.50'   # buiten de DHCP scope
+            ServiceAccount  = 'sqlsvc'          # domeinaccount (ous.psd1)
+            ServicePassword = 'Sql123!Service'
+            SaPassword      = 'Sa123!Sql2025'   # gemengde modus: ook SQL login 'sa'
+            Database        = 'hogent_db'
+            AppLogin        = 'webapp'          # SQL login voor de IIS webapplicatie
+            AppPassword     = 'Webapp123!'
+        }
     }
 
     # RSAT tools op de client (client\01-rsat.ps1), enkel wat nodig is
@@ -85,6 +115,7 @@
             'Rsat.DHCP.Tools'                        # DHCP console
             'Rsat.CertificateServices.Tools'         # Certification Authority console
             'Rsat.GroupPolicy.Management.Tools'      # Group Policy Management
+            'Rsat.FailoverCluster.Management.Tools'  # Failover Cluster Manager (deel 2)
         )
     }
 
@@ -118,13 +149,22 @@
                 'Kerberos Key Distribution Center'    # 88: authenticatie
                 'DNS Service'                         # 53 + zone transfer + RPC voor DNS Manager
                 'World Wide Web Services (HTTP)'      # 80: intranet site
-                # 'Secure World Wide Web Services (HTTPS)'    # 443: intranet site via https
+                'Secure World Wide Web Services (HTTPS)'      # 443: intranet site via https (deel 2)
+            )
+            # Deel 2: iSCSI target (opslag voor de SQL cluster), enkel vanuit het host-only netwerk
+            Rules = @(
+                @{ Name = 'WS2-iSCSI-Target-In'; Protocol = 'TCP'; LocalPort = '3260'; RemoteAddress = '192.168.26.0/24' }
             )
         }
 
         server2 = @{
             Groups = @(
                 'DNS Service'                         # 53 + notify van server1 + RPC voor DNS Manager
+                'Failover Clusters'                   # deel 2: cluster heartbeats, RPC, WMI, SMB tussen de nodes
+            )
+            # SQL Server (default instance) luistert op TCP 1433
+            Rules = @(
+                @{ Name = 'WS2-SQL-In'; Protocol = 'TCP'; LocalPort = '1433' }
             )
         }
 
@@ -134,6 +174,11 @@
                 'DHCP Server Management'              # RPC voor de DHCP console
                 'Certification Authority'             # DCOM/RPC: certificaat aanvragen + CA console
                 'World Wide Web Services (HTTP)'      # 80: /CertSrv
+                'Failover Clusters'                   # deel 2: cluster node
+            )
+            # SQL Server (default instance) luistert op TCP 1433
+            Rules = @(
+                @{ Name = 'WS2-SQL-In'; Protocol = 'TCP'; LocalPort = '1433' }
             )
             # Beide groepen openen SMB (445), maar de consoles werken ook zonder -> SMB dicht
             DisabledRules = @(

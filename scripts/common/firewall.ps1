@@ -46,8 +46,13 @@ foreach ($name in $off) {
 foreach ($rule in $rules) {
     if (-not (Get-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue)) {
         Write-Host "Aanmaken regel $($rule.Name)"
+        # ICMP: -IcmpType, TCP/UDP: -LocalPort (en eventueel -RemoteAddress)
+        $ruleArgs = @{}
+        if ($rule.IcmpType)      { $ruleArgs.IcmpType      = $rule.IcmpType }
+        if ($rule.LocalPort)     { $ruleArgs.LocalPort     = $rule.LocalPort }
+        if ($rule.RemoteAddress) { $ruleArgs.RemoteAddress = $rule.RemoteAddress }
         New-NetFirewallRule -Name $rule.Name -DisplayName $rule.Name -Direction Inbound -Action Allow `
-            -Protocol $rule.Protocol -IcmpType $rule.IcmpType -Profile Any | Out-Null
+            -Protocol $rule.Protocol -Profile Any @ruleArgs | Out-Null
     }
     Enable-NetFirewallRule -Name $rule.Name
 }

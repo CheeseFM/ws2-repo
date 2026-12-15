@@ -13,6 +13,8 @@
         @{ SamAccountName = 'jelle.devreeze';  GivenName = 'Jelle';  Surname = 'De Vreeze';  OU = 'IT';    Admin = $true;  Password = 'Admin123!' }
         @{ SamAccountName = 'jeroen.janssens';  GivenName = 'Jeroen';   Surname = 'Janssens'; OU = 'IT';    Admin = $true;  Password = 'Admin123!' }
         @{ SamAccountName = 'sanne.maes';     GivenName = 'Sanne';  Surname = 'Maes';     OU = 'Lectoren'; Admin = $false; Password = 'User123!' }
+        # Deel 2: service-account voor SQL Server (draait de SQL service op server2 + server3)
+        @{ SamAccountName = 'sqlsvc';          GivenName = 'SQL';    Surname = 'Service';  OU = 'IT';        Admin = $false; Password = 'Sql123!Service' }
         @{ SamAccountName = 'ben.scout';   GivenName = 'Ben';   Surname = 'Scout';  OU = 'Studenten';    Admin = $false; Password = 'User123!' }
     )
 }

@@ -49,7 +49,13 @@ Vagrant.configure("2") do |config|
     server1.vm.provision "ca-gpo", type: "shell", run: "never", inline: "C:\\vagrant\\server1\\05-ca-trust-gpo.ps1"
 
     # HTTPS voor de intranet site - pas NA de CA en de CA GPO
-    # server1.vm.provision "iis-https", type: "shell", run: "never", inline: "C:\\vagrant\\server1\\06-iis-https.ps1"
+    server1.vm.provision "iis-https", type: "shell", run: "never", inline: "C:\\vagrant\\server1\\06-iis-https.ps1"
+
+    # Deel 2: iSCSI target (gedeelde opslag voor de SQL cluster)
+    server1.vm.provision "iscsi-target", type: "shell", run: "never", inline: "C:\\vagrant\\server1\\07-iscsi-target.ps1"
+
+    # Deel 2: webapplicatie (Blazor) met de database op de SQL cluster - pas NA de SQL cluster
+    server1.vm.provision "webapp", type: "shell", run: "never", inline: "C:\\vagrant\\server1\\08-webapp.ps1"
 
     # Firewall: laatste stap (sommige regelgroepen bestaan pas na hun rol)
     server1.vm.provision "firewall", type: "shell", run: "never", inline: "C:\\vagrant\\common\\firewall.ps1 -Node server1"
@@ -84,10 +90,21 @@ Vagrant.configure("2") do |config|
     # Firewall: laatste stap
     server2.vm.provision "firewall", type: "shell", inline: "C:\\vagrant\\common\\firewall.ps1 -Node server2"
 
+    # Deel 2: iSCSI + failover cluster + SQL Server
+    server2.vm.provision "iscsi", type: "shell", run: "never", inline: "C:\\vagrant\\common\\iscsi-initiator.ps1 -Node server2 -Format"
+    server2.vm.provision "failover", type: "shell", run: "never", inline: "C:\\vagrant\\common\\failover-feature.ps1"
+    server2.vm.provision "cluster-test", type: "shell", run: "never", inline: "C:\\vagrant\\server2\\02-cluster.ps1 -Step Test"
+    server2.vm.provision "cluster", type: "shell", run: "never", inline: "C:\\vagrant\\server2\\02-cluster.ps1 -Step Create"
+    server2.vm.provision "sql-prepare", type: "shell", run: "never", inline: "C:\\vagrant\\common\\sql-fci.ps1 -Node server2 -Step Prepare"
+    server2.vm.provision "guest-additions", type: "shell", run: "never", inline: "C:\\vagrant\\server2\\03-guest-additions.ps1"
+    # Na het verwijderen van de Guest Additions bestaat C:\vagrant niet meer: vanaf hier draaien de scripts vanuit C:\ws2
+    server2.vm.provision "sql-complete", type: "shell", run: "never", inline: "C:\\ws2\\common\\sql-fci.ps1 -Node server2 -Step Complete"
+    server2.vm.provision "firewall-ws2", type: "shell", run: "never", inline: "C:\\ws2\\common\\firewall.ps1 -Node server2"
+
     server2.vm.provider "virtualbox" do |vb|
       vb.name = "server2"
       vb.customize ["modifyvm", :id, "--groups", "/WS2"]
-      vb.memory = "2048"
+      vb.memory = "4096"
       vb.cpus = "2"
     end
   end
@@ -110,10 +127,15 @@ Vagrant.configure("2") do |config|
     # Firewall: laatste stap
     server3.vm.provision "firewall", type: "shell", inline: "C:\\vagrant\\common\\firewall.ps1 -Node server3"
 
+    # Deel 2: iSCSI + failover cluster + SQL Server
+    server3.vm.provision "iscsi", type: "shell", run: "never", inline: "C:\\vagrant\\common\\iscsi-initiator.ps1 -Node server3"
+    server3.vm.provision "failover", type: "shell", run: "never", inline: "C:\\vagrant\\common\\failover-feature.ps1"
+    server3.vm.provision "sql-prepare", type: "shell", run: "never", inline: "C:\\vagrant\\common\\sql-fci.ps1 -Node server3 -Step Prepare"
+
     server3.vm.provider "virtualbox" do |vb|
       vb.name = "server3"
       vb.customize ["modifyvm", :id, "--groups", "/WS2"]
-      vb.memory = "2048"
+      vb.memory = "4096"
       vb.cpus = "2"
     end
   end
@@ -126,6 +148,9 @@ Vagrant.configure("2") do |config|
 
     # RSAT eerst: heeft enkel internet nodig, niet het domein (Windows Update duurt lang)
     client.vm.provision "rsat", type: "shell", inline: "C:\\vagrant\\client\\01-rsat.ps1"
+
+    # Deel 2: SQL Server Management Studio
+    client.vm.provision "ssms", type: "shell", run: "never", inline: "C:\\vagrant\\client\\02-ssms.ps1"
     
     # Set the host name via script
     client.vm.provision "base", type: "shell", inline: "C:\\vagrant\\common\\base.ps1 -Node client", reboot: true
